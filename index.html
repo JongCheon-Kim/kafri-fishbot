@@ -1,0 +1,281 @@
+
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>KAFRI — 보카챗형 73버튼 (수정판)</title>
+<style>
+  :root{
+    --bg:#f2f3f5; --ink:#111; --muted:#6b7280;
+    --brand:#ffe600; --brand-ink:#111;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:16px/1.5 -apple-system,system-ui,Segoe UI,Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+  .app{max-width:980px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+
+  /* topbar */
+  .topbar{
+    position:fixed;top:0;left:0;right:0;height:56px;background:#111;color:#fff;
+    display:flex;align-items:center;padding:0 14px;z-index:60;
+  }
+  .topbar .title{font-weight:700}
+  .topbar .meta{margin-left:auto;font-size:13px;opacity:.9;color:#ddd}
+
+  /* buttons area (two-row style: efficacy + species group + details row compact) */
+  .btn-area{
+    position:fixed;left:0;right:0;top:56px;background:var(--brand);
+    padding:8px 10px;border-bottom:1px solid #e6e6e6;z-index:59;
+    display:flex;flex-direction:column;gap:6px;
+  }
+  .row-btns{display:flex;gap:8px;overflow-x:auto;align-items:center;padding-bottom:2px}
+
+  /* button */
+  .btn{
+    flex:0 0 auto;border:1px solid rgba(0,0,0,.06);background:#fff7b0;color:#111;
+    padding:8px 12px;border-radius:999px;font-size:14px;cursor:pointer;white-space:nowrap;
+    box-shadow:0 1px 0 rgba(0,0,0,.04);
+  }
+  .btn.active{background:#111;color:#fff;border-color:#111}
+  .chip-search{margin-left:6px;border-radius:10px;padding:6px 10px;background:#fff;border:1px solid #eee}
+
+  /* main chat/content */
+  .chat{
+    margin-top: calc(56px + 120px); /* topbar + btn-area(approx) - enough margin for 2 rows */
+    padding:18px;
+    flex:1;overflow:auto;
+    min-height:calc(100vh - (56px + 120px));
+  }
+  .controls{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .search{flex:1;min-width:200px}
+  input.search-input{width:100%;padding:10px;border-radius:10px;border:1px solid #e5e7eb;font-size:15px}
+
+  /* results / cards */
+  .grid{display:flex;flex-direction:column;gap:12px}
+  .card{background:#fff;padding:12px;border-radius:12px;border:1px solid #eee;box-shadow:0 1px 0 rgba(0,0,0,.03)}
+  .card h3{margin:0 0 8px 0;font-size:16px}
+  .meta{font-size:13px;color:var(--muted);margin-top:6px}
+
+  /* composer fixed bottom (optional) */
+  .composer{position:fixed;left:0;right:0;bottom:0;z-index:61;background:#fff;border-top:1px solid #e6e6e6;padding:10px 12px;display:flex;gap:8px;align-items:center;max-width:980px;margin:0 auto}
+  .composer input{flex:1;padding:10px 12px;border-radius:10px;border:1px solid #e5e7eb}
+  .composer button{padding:10px 14px;border-radius:10px;border:0;background:#111;color:#fff;cursor:pointer}
+
+  /* responsive */
+  @media (max-width:600px){
+    .chat{margin-top:calc(56px + 160px)}
+    .btn{padding:6px 10px;font-size:13px}
+    .btn-area{padding:10px}
+    .composer{padding:8px}
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="title">KAFRI — 보카챗형 (수정판)</div>
+      <div class="meta">효능 · 어종 · 세부정보 선택</div>
+    </div>
+
+    <div class="btn-area" id="btnArea">
+      <!-- 효능(7) -->
+      <div class="row-btns" id="efficacyRow" aria-label="효능 버튼"></div>
+      <!-- 어종(60) -->
+      <div class="row-btns" id="speciesRow" aria-label="수산물 버튼"></div>
+      <!-- 세부정보(6) + 검색 -->
+      <div style="display:flex;align-items:center;gap:8px">
+        <div class="row-btns" id="detailRow" aria-label="세부정보 버튼" style="flex:1"></div>
+      </div>
+    </div>
+
+    <main class="chat" id="chat">
+      <div class="controls">
+        <div style="font-weight:700">선택 요약</div>
+        <div id="summary" class="meta">효능: 없음 · 어종: 없음 · 세부: 없음</div>
+      </div>
+      <div id="results" class="grid"></div>
+    </main>
+
+    <div class="composer">
+      <input id="cmd" placeholder="검색어(효능, 어종) 입력 후 전송" />
+      <button id="send">전송</button>
+    </div>
+  </div>
+
+<script>
+const efficacyList = [
+  "고혈압 예방","간기능 향상","성인병 예방","면역 강화",
+  "피로회복","혈액순환 개선","노화방지"
+];
+
+const detailList = [
+  "영양정보","조리법","유통정보","가공품","보관법","지역별 시즌"
+];
+
+const speciesList = [
+  "광어","연어","참치","고등어","가자미","넙치","조기","굴","전복","멍게",
+  "문어","낙지","오징어","장어","도미","병어","방어","도루묵","학꽁치","삼치",
+  "도미(흰살)","송어","민어","굴비","아귀","대하","꽃게","홍합","게장용꽃게","가오리",
+  "멸치","전갱이","갈치","쥐치","우럭","참돔","방어(겨울철)","연근해참치","황어","정어리",
+  "피조개","바지락","동죽","백합","가리비","전복(대형)","항정어","해삼","성게","도미(살이많은)",
+  "능성어","붕장어","농어","송어(양식)","병어(중형)","아지(전갱이류)","참조기","도다리","방어(봄)","한치"
+];
+
+const speciesInfo = {};
+speciesList.forEach((name, idx) => {
+  const effs = [];
+  const ecount = (idx % 3) + 1;
+  for(let i=0;i<ecount;i++){
+    effs.push(efficacyList[(idx + i) % efficacyList.length]);
+  }
+  speciesInfo[name] = {
+    name,
+    short: `${name} — 간단 설명(예시). 주요 영양성분과 활용을 요약합니다.`,
+    efficacy: effs,
+    details: {
+      "영양정보": `${name}의 영양정보: 단백질 약 ${40 + (idx%10)}g, 지방 ${5 + (idx%6)}g, 칼로리 ${80 + (idx%60)}kcal (샘플값).`,
+      "조리법": `${name} 조리법 예시: 손질 → 양념 → 조리. 대표 레시피: 구이 / 찜 / 조림.`,
+      "유통정보": `${name} 유통: 주요 산지 직송, 계절별 출하량 변동 있음. 냉장·냉동 유통망 적용.`,
+      "가공품": `${name} 가공품 예: 통조림, HMR, 밀키트, 어묵 원료 등.`,
+      "보관법": `${name} 보관법: 신선한 경우 0~5°C 냉장, 장기보관 시 -18°C 냉동 권장.`,
+      "지역별 시즌": `${name} 주요 산지 및 시즌: 예) 남해(가을), 서해(봄) 등.`
+    }
+  };
+});
+
+const efficacyRow = document.getElementById('efficacyRow');
+const speciesRow = document.getElementById('speciesRow');
+const detailRow = document.getElementById('detailRow');
+const results = document.getElementById('results');
+const summary = document.getElementById('summary');
+const cmdInput = document.getElementById('cmd');
+
+let activeEfficacy = new Set();
+let activeSpecies = new Set();
+let activeDetails = new Set();
+
+function updateSummary(){
+  const e = [...activeEfficacy].join(', ') || '없음';
+  const s = [...activeSpecies].join(', ') || '없음';
+  const d = [...activeDetails].join(', ') || '없음';
+  summary.textContent = `효능: ${e} · 어종: ${s} · 세부: ${d}`;
+}
+
+function createBtn(label, container, onClick){
+  const b = document.createElement('button');
+  b.className = 'btn';
+  b.textContent = label;
+  b.addEventListener('click', () => onClick(b));
+  container.appendChild(b);
+  return b;
+}
+
+efficacyList.forEach(name => {
+  createBtn(name, efficacyRow, (btn) => {
+    btn.classList.toggle('active');
+    if(btn.classList.contains('active')) activeEfficacy.add(name);
+    else activeEfficacy.delete(name);
+    renderSpeciesButtons();
+    updateSummary();
+  });
+});
+
+function renderSpeciesButtons(){
+  speciesRow.innerHTML = '';
+  const filterE = activeEfficacy.size ? [...activeEfficacy] : null;
+  const q = cmdInput.value.trim().toLowerCase();
+  speciesList.forEach(s => {
+    const info = speciesInfo[s];
+    let passEff = true;
+    if(filterE){
+      passEff = info.efficacy.some(e => filterE.includes(e));
+    }
+    let passSearch = true;
+    if(q){
+      passSearch = s.toLowerCase().includes(q) || (info.short && info.short.toLowerCase().includes(q));
+    }
+    if(!passEff || !passSearch) return;
+    createBtn(s, speciesRow, (btn) => {
+      btn.classList.toggle('active');
+      if(btn.classList.contains('active')) activeSpecies.add(s);
+      else activeSpecies.delete(s);
+      renderResults();
+      updateSummary();
+    });
+  });
+}
+
+detailList.forEach(name => {
+  createBtn(name, detailRow, (btn) => {
+    btn.classList.toggle('active');
+    if(btn.classList.contains('active')) activeDetails.add(name);
+    else activeDetails.delete(name);
+    renderResults();
+    updateSummary();
+  });
+});
+
+function renderResults(){
+  results.innerHTML = '';
+  if(activeSpecies.size === 0){
+    const c = document.createElement('div'); c.className='card';
+    c.innerHTML = '<div style="font-weight:700">어종을 선택하세요</div><div class="meta">효능을 선택하면 관련 어종으로 목록이 필터됩니다.</div>';
+    results.appendChild(c);
+    return;
+  }
+  [...activeSpecies].forEach(name => {
+    const info = speciesInfo[name];
+    const card = document.createElement('div'); card.className='card';
+    const h = document.createElement('h3'); h.textContent = info.name;
+    card.appendChild(h);
+    const p = document.createElement('div'); p.textContent = info.short;
+    card.appendChild(p);
+    const eff = document.createElement('div'); eff.className='meta';
+    eff.textContent = '관련 효능: ' + (info.efficacy.join(', ') || '없음');
+    card.appendChild(eff);
+    if(activeDetails.size){
+      const detWrap = document.createElement('div'); detWrap.style.marginTop='8px';
+      [...activeDetails].forEach(d => {
+        const row = document.createElement('div');
+        row.style.marginTop='6px';
+        row.innerHTML = `<strong>${d}</strong><div class="meta">${info.details[d] || '정보 없음'}</div>`;
+        detWrap.appendChild(row);
+      });
+      card.appendChild(detWrap);
+    } else {
+      const preview = document.createElement('div'); preview.className='meta';
+      preview.textContent = info.details["영양정보"] || '';
+      card.appendChild(preview);
+    }
+    results.appendChild(card);
+  });
+}
+
+document.getElementById('send').addEventListener('click', () => {
+  const v = cmdInput.value.trim();
+  if(!v) return;
+  const match = speciesList.find(s => s.toLowerCase() === v.toLowerCase());
+  if(match){
+    const btns = speciesRow.querySelectorAll('.btn');
+    for(const b of btns){
+      if(b.textContent === match){
+        b.click();
+        break;
+      }
+    }
+    cmdInput.value='';
+    return;
+  }
+  const infoCard = document.createElement('div'); infoCard.className='card';
+  infoCard.innerHTML = `<div style="font-weight:700">입력</div><div class="meta">${v}</div>`;
+  results.prepend(infoCard);
+  cmdInput.value='';
+});
+
+renderSpeciesButtons();
+renderResults();
+updateSummary();
+</script>
+</body>
+</html>
